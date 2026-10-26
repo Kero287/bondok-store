@@ -326,10 +326,10 @@ a.gallery-open { cursor: pointer; text-decoration: none; }
 .detail-thumbnails { display: flex; flex-direction: column; gap: 12px; max-height: 650px; overflow-y: auto; }
 .detail-thumbnails button { flex: 0 0 auto; width: 76px; height: 92px; border: 1px solid var(--line); padding: 3px; background: var(--surface); cursor: pointer; }
 .detail-thumbnails button[aria-pressed="true"] { border: 2px solid var(--accent); }
-.detail-thumbnails img { width: 100%; height: 100%; object-fit: cover; }
+.detail-thumbnails :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
 .detail-main-photo { position: relative; min-width: 0; touch-action: pan-y; }
 .detail-zoom { width: 100%; display: block; border: 0; padding: 0; background: var(--surface-soft); cursor: zoom-in; }
-.detail-zoom > img { width: 100%; aspect-ratio: 4 / 5; display: block; object-fit: contain; }
+.detail-zoom > :is(img, video) { width: 100%; aspect-ratio: 4 / 5; display: block; object-fit: contain; }
 .detail-zoom > span { position: absolute; left: 16px; top: 16px; color: white; background: #252525b3; border-radius: 25px; padding: 8px 12px; font-size: 11px; }
 .detail-brand { display: inline-block; padding: 12px 18px; border: 1px solid var(--line); border-radius: 30px; color: var(--ink); text-decoration: none; font-size: 13px; }
 .detail-information h1 { margin: 22px 0; font-family: Manrope, sans-serif; font-size: clamp(27px, 3vw, 40px); line-height: 1.25; letter-spacing: -.035em; }
@@ -446,6 +446,7 @@ a.gallery-open { cursor: pointer; text-decoration: none; }
 .product-uploads { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 14px; }
 .product-upload-slot { min-width: 0; padding: 12px; background: var(--paper); border: 1px solid var(--line); }
 .product-upload-slot img { width: 100%; height: 170px; object-fit: contain; margin-bottom: 12px; }
+.product-upload-slot video { width: 100%; height: 170px; object-fit: contain; margin-bottom: 12px; background: #111; }
 .product-upload-slot input { width: 100%; min-width: 0; }
 .product-upload-slot input::file-selector-button { border: 0; padding: 10px; background: var(--strong-bg); color: #fff; cursor: pointer; margin-right: 8px; }
 .product-upload-slot button, .upload-add { padding: 10px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; margin: 12px 6px 0 0; }

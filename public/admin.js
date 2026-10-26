@@ -2,6 +2,7 @@ let adminToken = sessionStorage.getItem("bondok-auth-token") || "";
 let adminProducts = [];
 let receiptUrls = [];
 let productPhotos = [""];
+let productVideos = [];
 let photoBusy = false;
 let newBestSeller = false;
 
@@ -35,7 +36,27 @@ function renderPhotoUploads() {
         }
         container.append(slot);
     });
+    productVideos.forEach((url, index) => {
+        const slot = document.createElement("div");
+        slot.className = "product-upload-slot";
+        const label = document.createElement("label");
+        label.textContent = `Video ${index + 1}`;
+        if (url) {
+            const preview = document.createElement("video");
+            preview.src = url; preview.controls = true; preview.preload = "metadata";
+            slot.append(preview);
+        }
+        const input = document.createElement("input");
+        input.type = "file"; input.accept = "video/mp4,video/webm,video/quicktime";
+        input.dataset.videoIndex = index;
+        label.append(input); slot.append(label);
+        const remove = document.createElement("button");
+        remove.type = "button"; remove.dataset.removeVideo = index;
+        remove.textContent = "Remove"; slot.append(remove);
+        container.append(slot);
+    });
     document.querySelector("[data-add-photo]").disabled = productPhotos.length >= 20;
+    document.querySelector("[data-add-video]").disabled = productVideos.length >= 10;
 }
 
 // Resize locally, then send one image per request to keep hosted uploads small.
@@ -76,7 +97,7 @@ document.querySelector("#product-uploads")?.addEventListener("change", async eve
         for (const [i, file] of files.entries()) {
             status.textContent = `Uploading photo ${i + 1} of ${files.length}...`;
             const image = await prepareProductPhoto(file);
-            const result = await adminApi("/api/admin/product-images", { method: "POST", body: JSON.stringify({ image }) });
+            const result = await adminApi("/api/admin/product-images", { method: "POST", body: JSON.stringify({ data: image }) });
             urls.push(result.url);
         }
         productPhotos.splice(index, 1, ...urls);
@@ -86,6 +107,40 @@ document.querySelector("#product-uploads")?.addEventListener("change", async eve
     } finally {
         photoBusy = false;
         document.querySelector("#product-form").elements.brand.disabled = false;
+        document.querySelector(".product-upload-field").disabled = false;
+        document.querySelector("#product-submit").disabled = false;
+        renderPhotoUploads();
+    }
+});
+
+document.querySelector("#product-uploads")?.addEventListener("change", async event => {
+    const input = event.target.closest("[data-video-index]");
+    if (!input || !input.files.length || photoBusy) return;
+    const file = input.files[0];
+    const status = document.querySelector("#upload-status");
+    if (!["video/mp4", "video/webm", "video/quicktime"].includes(file.type) || file.size > 50_000_000) {
+        status.textContent = "Choose an MP4, WebM, or MOV video under 50 MB.";
+        input.value = "";
+        return;
+    }
+    photoBusy = true;
+    document.querySelector(".product-upload-field").disabled = true;
+    document.querySelector("#product-submit").disabled = true;
+    try {
+        status.textContent = "Uploading video...";
+        const reader = new FileReader();
+        const data = await new Promise((resolve, reject) => {
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error("The video could not be read. Please choose it again."));
+            reader.readAsDataURL(file);
+        });
+        const result = await adminApi("/api/admin/product-images", { method: "POST", body: JSON.stringify({ data }) });
+        productVideos.splice(Number(input.dataset.videoIndex), 1, result.url);
+        status.textContent = "Video uploaded. Save the product to publish your changes.";
+    } catch (error) {
+        status.textContent = `Upload failed: ${error.message} Your previous media has been kept.`;
+    } finally {
+        photoBusy = false;
         document.querySelector(".product-upload-field").disabled = false;
         document.querySelector("#product-submit").disabled = false;
         renderPhotoUploads();
@@ -134,6 +189,7 @@ function resetProductForm(brand, category, bestSeller = false) {
     if (category) form.elements.category.value = category;
     form.elements.bestSeller.checked = bestSeller;
     productPhotos = [""];
+    productVideos = [];
     renderPhotoUploads();
     document.querySelector("#upload-status").textContent = "";
     document.querySelector("#product-submit").textContent = bestSeller ? "Add new Best Seller" : "Add product";
@@ -177,6 +233,10 @@ async function loadOrders() {
 document.addEventListener("click", async (event) => {
     if (event.target.closest("[data-add-photo]")) {
         if (!photoBusy && productPhotos.length < 20) { productPhotos.push(""); renderPhotoUploads(); }
+        return;
+    }
+    if (event.target.closest("[data-add-video]")) {
+        if (!photoBusy && productVideos.length < 10) { productVideos.push(""); renderPhotoUploads(); }
         return;
     }
     const removePhoto = event.target.closest("[data-remove-photo]");
@@ -241,6 +301,7 @@ document.addEventListener("click", async (event) => {
         form.elements.sizes.value = product.sizes.join(", ");
         form.elements.colors.value = (product.colors || []).join(", ");
         productPhotos = [...(product.images?.length ? product.images : [product.image])];
+        productVideos = [...(product.videos || [])];
         renderPhotoUploads();
         document.querySelector("#upload-status").textContent = "";
         document.querySelector("#product-submit").textContent = "Save changes";
@@ -282,6 +343,12 @@ document.addEventListener("click", async (event) => {
         finally { featureAction.disabled = false; }
         return;
     }
+    const removeVideo = event.target.closest("[data-remove-video]");
+    if (removeVideo && !photoBusy) {
+        productVideos.splice(Number(removeVideo.dataset.removeVideo), 1);
+        renderPhotoUploads();
+        return;
+    }
     const remove = event.target.closest("[data-delete-product]");
     if (remove && !photoBusy && confirm("Delete this product from the store and Best Sellers?")) {
         remove.disabled = true;
@@ -305,14 +372,14 @@ document.querySelector("#product-form")?.addEventListener("submit", async (event
     data.bestSeller = form.elements.bestSeller.checked;
     const selectedCategory = data.category;
     const selectedBrand = data.brand;
-    const images = productPhotos.filter(Boolean);
+    const images = productPhotos.filter(Boolean), videos = productVideos.filter(Boolean);
     const status = document.querySelector("#upload-status");
     if (!images.length || !productPhotos[0]) { status.textContent = "Please upload the main photo (Upload 1)."; return; }
     photoBusy = true;
     const fields = [...form.querySelectorAll("input, select, textarea, button")];
     fields.forEach(field => field.disabled = true);
     try {
-        await adminApi(path, { method: data.id ? "PUT" : "POST", body: JSON.stringify({ ...data, colors: data.colors.split(",").map(color => color.trim()).filter(Boolean), sizes: data.sizes.split(",").map(size => size.trim()).filter(Boolean), images, image: images[0], price: Number(data.price), stock: Number(data.stock) }) });
+        await adminApi(path, { method: data.id ? "PUT" : "POST", body: JSON.stringify({ ...data, colors: data.colors.split(",").map(color => color.trim()).filter(Boolean), sizes: data.sizes.split(",").map(size => size.trim()).filter(Boolean), images, videos, image: images[0], price: Number(data.price), stock: Number(data.stock) }) });
         resetProductForm(selectedBrand, selectedCategory);
         if (data.bestSeller) document.querySelector("#best-seller-brand").value = "";
         status.textContent = "Product saved.";

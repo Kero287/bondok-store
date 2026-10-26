@@ -4,7 +4,7 @@
     const message = document.querySelector("#checkout-message");
     const submit = document.querySelector("#place-order");
     const buyNow = new URLSearchParams(location.search).get("mode") === "buy-now";
-    let lines = BondokCommerce.items.map(item => ({ ...item })), rates = [], catalog = [], ready = false, submitting = false, cardAvailable = false;
+    let lines = BondokCommerce.items.map(item => ({ ...item })), rates = [], catalog = [], ready = false, submitting = false;
     if (buyNow) {
         try { lines = JSON.parse(sessionStorage.getItem("bondok-buy-now") || "[]"); } catch { lines = []; }
     }
@@ -39,8 +39,7 @@
         }).join("");
         document.querySelector("#summary-subtotal").textContent = money(subtotal);
         document.querySelector("#summary-shipping").textContent = destination ? `+${money(destination.price)}` : "Select governorate";
-        const method = form.elements.paymentMethod.value;
-        const isCash = method === "cash_deposit", isCard = method === "card";
+        const isCash = true;
         const deposit = isCash ? Math.min(50, subtotal) : 0;
         const total = subtotal + (destination?.price || 0);
         const due = isCash ? (destination?.price || 0) + deposit : total;
@@ -49,12 +48,10 @@
         document.querySelector("#summary-due").textContent = destination ? money(due) : "Select governorate";
         document.querySelector("#summary-remaining").textContent = destination ? money(total - due) : "Select governorate";
         document.querySelector("#payment-due").textContent = destination ? money(due) : "the amount shown after selecting your governorate";
-        document.querySelector("#transfer-payment-fields").hidden = isCard;
-        document.querySelector("#card-payment-note").hidden = !isCard;
-        document.querySelector("#card-payment-note").textContent = cardAvailable ? "After Place Order, enter your card details on the secure payment page. No account needed." : "Preview the card payment page while activation is pending. No payment or order will be submitted.";
-        form.elements.paymentScreenshot.required = !isCard;
-        form.querySelectorAll('[name="depositChannel"]').forEach(input => input.required = !isCard);
-        submit.textContent = isCard ? (cardAvailable ? "Place Order" : "Preview card payment") : isCash ? "Place order with deposit" : "Submit online payment";
+        document.querySelector("#transfer-payment-fields").hidden = false;
+        form.elements.paymentScreenshot.required = true;
+        form.querySelectorAll('[name="depositChannel"]').forEach(input => input.required = true);
+        submit.textContent = "Place order with deposit";
         const error = validateLines();
         document.querySelector("#checkout-cart-error").textContent = error;
         submit.disabled = !ready || submitting || !lines.length || !destination || !!error;
@@ -69,28 +66,18 @@
         event.preventDefault();
         if (!ready || submitting || !lines.length || validateLines()) return;
         const data = new FormData(form);
-        const isCard = data.get("paymentMethod") === "card";
-        if (isCard && !cardAvailable) {
-            const destination = rates.find(rate => rate.id === data.get("governorate"));
-            if (!destination) return;
-            sessionStorage.setItem('bondok-card-preview', JSON.stringify({
-                total: lines.reduce((sum, item) => sum + item.price * item.quantity, 0) + destination.price,
-                buyNow
-            }));
-            location.assign('card-payment.html?preview=1');
-            return;
-        }
+        const isCard = false;
         const screenshot = data.get("paymentScreenshot");
         if (!isCard && (!(screenshot instanceof File) || !screenshot.size || !["image/png", "image/jpeg", "image/webp"].includes(screenshot.type) || screenshot.size >= 10_000_000)) {
             message.textContent = "Upload a JPG, PNG, or WebP payment receipt under 10 MB."; return;
         }
         submitting = true; form.querySelectorAll("input, select, textarea").forEach(input => input.disabled = true); submit.disabled = true; submit.textContent = "Placing order..."; message.textContent = "";
         try {
-            let paymentScreenshot = isCard ? "" : await new Promise((resolve, reject) => {
+            let paymentScreenshot = await new Promise((resolve, reject) => {
                 const reader = new FileReader(); reader.onload = () => resolve(reader.result);
                 reader.onerror = () => reject(new Error("The receipt could not be read. Please choose it again.")); reader.readAsDataURL(screenshot);
             });
-            if (!isCard && screenshot.size > 2_000_000) {
+            if (screenshot.size > 2_000_000) {
                 const photo = new Image();
                 photo.src = paymentScreenshot;
                 await photo.decode();
@@ -158,8 +145,7 @@
                 }
                 await refreshPayment(); return;
             }
-            const [shipping, products, payments] = await Promise.all([api("/api/shipping-rates"), api("/api/products"), api("/api/payment-options")]);
-            cardAvailable = payments.card;
+            const [shipping, products] = await Promise.all([api("/api/shipping-rates"), api("/api/products")]);
             rates = shipping.rates; catalog = products;
             form.elements.governorate.innerHTML = '<option value="">Select your governorate</option>' + rates.map(rate => `<option value="${rate.id}">${escape(rate.name)}</option>`).join("");
             for (const line of lines) {

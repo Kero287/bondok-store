@@ -125,6 +125,7 @@ async function ensureCommerceSchema() {
     await ensureColumn("products", "colors_json", "TEXT NOT NULL DEFAULT '[]'");
     await ensureColumn("products", "sizes_json", "TEXT NOT NULL DEFAULT '[]'");
     await ensureColumn("products", "description", "TEXT NOT NULL DEFAULT ''");
+    await ensureColumn("products", "videos_json", "TEXT NOT NULL DEFAULT '[]'");
     await ensureColumn("orders", "customer_email", "TEXT NOT NULL DEFAULT ''");
     await ensureColumn("orders", "governorate", "TEXT NOT NULL DEFAULT ''");
     await ensureColumn("orders", "shipping_fee", "INTEGER NOT NULL DEFAULT 0");
@@ -149,8 +150,11 @@ function publicProduct(product) {
     let colors;
     try { colors = JSON.parse(product.colors_json || "[]"); } catch { colors = []; }
     if (!Array.isArray(colors)) colors = [];
-    const { sizes_json, colors_json, ...rest } = product;
-    return { ...rest, image: images[0] || "", images, sizes, colors, bestSeller: product.best_seller === 1 };
+    let videos;
+    try { videos = JSON.parse(product.videos_json || "[]"); } catch { videos = []; }
+    if (!Array.isArray(videos)) videos = [];
+    const { sizes_json, colors_json, videos_json, ...rest } = product;
+    return { ...rest, image: images[0] || "", images, videos, sizes, colors, bestSeller: product.best_seller === 1 };
 }
 
 function productColors(body, existing) {
@@ -172,6 +176,13 @@ function productImages(body, existing) {
     return images.length === 1 ? images[0] : JSON.stringify(images);
 }
 
+function productVideos(body, existing) {
+    const videos = body.videos ?? existing?.videos ?? [];
+    if (!Array.isArray(videos) || videos.length > 10 || videos.some(url =>
+        typeof url !== "string" || url.length > 2048 || !/^(?:https?:\/\/[^\s<>"']+|\/api\/media\/[a-f0-9]{32})$/.test(url))) return null;
+    return JSON.stringify(videos);
+}
+
 let mediaReady;
 function ensureMediaStorage() {
     mediaReady ||= Promise.resolve().then(() => database.exec("CREATE TABLE IF NOT EXISTS product_media (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL)"))
@@ -185,7 +196,7 @@ function parseBody(request) {
         let body = "";
         request.on("data", (chunk) => {
             body += chunk;
-            if (body.length > 14_000_000) request.destroy(new Error("Request too large"));
+            if (body.length > 70_000_000) request.destroy(new Error("Request too large"));
         });
         request.on("end", () => {
             try { resolve(body ? JSON.parse(body) : {}); } catch { reject(new Error("Invalid JSON")); }
@@ -222,7 +233,7 @@ async function requireUser(request, response, role) {
 
 async function handleApi(request, response, pathname) {
     if (request.method === "GET" && pathname === "/api/payment-options") {
-        return sendJson(response, 200, { card: paymob.configured(process.env) });
+        return sendJson(response, 200, { card: false, transfer: ["instapay", "vodafone_cash"] });
     }
     if (request.method === "GET" && pathname === "/api/payment-status") {
         const key = new URL(request.url, "http://localhost").searchParams.get("key");
@@ -350,9 +361,7 @@ async function handleApi(request, response, pathname) {
                 return sendJson(response, 200, { id: previous.id, total: previous.total, subtotal: previous.subtotal, status: previous.status, shipping: previous.shipping_fee, checkoutUrl: previous.paymob_checkout_url || undefined });
             }
         }
-        const isCard = body.paymentMethod === "card";
-        if (isCard && !checkoutKey) return sendJson(response, 400, { error: "A checkout key is required." });
-        if (isCard && !paymob.configured(process.env)) return sendJson(response, 503, { error: "Card payments are awaiting gateway activation. Choose another payment method." });
+        const isCard = false;
         const isCashDeposit = body.paymentMethod === "cash_deposit";
         const paymentMethod = isCard ? "Paymob card" : isCashDeposit ? "Cash on Delivery deposit" : null;
         if (!paymentMethod) return sendJson(response, 400, { error: "Choose a valid payment method." });
@@ -386,7 +395,7 @@ async function handleApi(request, response, pathname) {
         const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
         const total = Math.round((subtotal + destination.price) * 100) / 100;
         const depositAmount = isCashDeposit ? destination.price + Math.min(50, subtotal) : total;
-        const paymentStatus = isCard ? "Awaiting Card Payment" : isCashDeposit ? "Pending Deposit Verification" : "Pending Payment Verification";
+        const paymentStatus = isCashDeposit ? "Pending Deposit Verification" : "Pending Payment Verification";
         const paymentLabel = isCard ? paymentMethod : `${paymentMethod} (${depositChannel === "instapay" ? "InstaPay" : "Vodafone Cash"})`;
         // Older stores require an owner on each order. Guests receive an opaque,
         // non-login identity; their actual email belongs only to the order.
@@ -418,13 +427,16 @@ async function handleApi(request, response, pathname) {
 
     if (request.method === "POST" && pathname === "/api/admin/product-images") {
         const body = await parseBody(request);
-        const match = typeof body.image === "string" && body.image.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/);
-        if (!match || match[2].length > 1_000_000) return sendJson(response, 400, { error: "Upload a JPG, PNG, or WebP image up to 750 KB after compression." });
+        const uploadData = body.data ?? body.image;
+        const match = typeof uploadData === "string" && uploadData.match(/^data:(image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,([A-Za-z0-9+/]+={0,2})$/);
+        const isVideo = match && match[1].startsWith("video/");
+        if (!match || match[2].length > (isVideo ? 66_700_000 : 1_000_000)) return sendJson(response, 400, { error: isVideo ? "Upload an MP4, WebM, or MOV video up to 50 MB." : "Upload a JPG, PNG, or WebP image up to 750 KB after compression." });
         const bytes = Buffer.from(match[2], "base64");
-        const valid = match[1] === "image/png" ? bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" :
+        const valid = isVideo ? (match[1] === "video/mp4" ? bytes.subarray(4, 8).toString() === "ftyp" : true) :
+            match[1] === "image/png" ? bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" :
             match[1] === "image/jpeg" ? bytes.subarray(0, 3).toString("hex") === "ffd8ff" :
             bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP";
-        if (!valid || bytes.length > 750_000) return sendJson(response, 400, { error: "Invalid image file." });
+        if (!valid || bytes.length > (isVideo ? 50_000_000 : 750_000)) return sendJson(response, 400, { error: isVideo ? "Invalid or oversized video file." : "Invalid image file." });
         await ensureMediaStorage();
         const id = randomBytes(16).toString("hex");
         await database.prepare("INSERT INTO product_media (id, mime, data) VALUES (?, ?, ?)").run(id, match[1], match[2]);
@@ -434,13 +446,14 @@ async function handleApi(request, response, pathname) {
     if (request.method === "POST" && pathname === "/api/products") {
         const body = await parseBody(request);
         const image = productImages(body);
-        if (!image) return sendJson(response, 400, { error: "Add between 1 and 20 valid product photos." });
+        const videos = productVideos(body);
+        if (!image || !videos) return sendJson(response, 400, { error: "Add valid product photos and videos." });
         const colors = productColors(body);
         if (!colors) return sendJson(response, 400, { error: "Enter valid available colors." });
         const sizes = productSizes(body);
         if (!sizes) return sendJson(response, 400, { error: "Enter valid available sizes." });
-        const result = (await database.prepare("INSERT INTO products (name, price, stock, category, brand, image, created_at, sizes_json, description, colors_json, best_seller) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .run(body.name, Number(body.price), Number(body.stock), body.category, body.brand || "Other", image, now(), sizes, String(body.description || "").slice(0, 5000), colors, body.bestSeller === true ? 1 : 0));
+        const result = (await database.prepare("INSERT INTO products (name, price, stock, category, brand, image, created_at, sizes_json, description, colors_json, best_seller, videos_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(body.name, Number(body.price), Number(body.stock), body.category, body.brand || "Other", image, now(), sizes, String(body.description || "").slice(0, 5000), colors, body.bestSeller === true ? 1 : 0, videos));
         return sendJson(response, 201, publicProduct(await database.prepare("SELECT * FROM products WHERE id = ?").get(result.lastInsertRowid)));
     }
 
@@ -455,13 +468,14 @@ async function handleApi(request, response, pathname) {
         const existing = await database.prepare("SELECT * FROM products WHERE id = ?").get(id);
         if (!existing) return sendJson(response, 404, { error: "Product not found." });
         const image = productImages(body, publicProduct(existing));
-        if (!image) return sendJson(response, 400, { error: "Add between 1 and 20 valid product photos." });
+        const videos = productVideos(body, publicProduct(existing));
+        if (!image || !videos) return sendJson(response, 400, { error: "Add valid product photos and videos." });
         const colors = productColors(body, publicProduct(existing));
         if (!colors) return sendJson(response, 400, { error: "Enter valid available colors." });
         const sizes = productSizes(body, publicProduct(existing));
         if (!sizes) return sendJson(response, 400, { error: "Enter valid available sizes." });
-        (await database.prepare("UPDATE products SET name = ?, price = ?, stock = ?, category = ?, brand = ?, image = ?, sizes_json = ?, description = ?, colors_json = ?, best_seller = ? WHERE id = ?")
-            .run(body.name, Number(body.price), Number(body.stock), body.category, body.brand || "Other", image, sizes, String(body.description ?? existing.description ?? "").slice(0, 5000), colors, body.bestSeller === undefined ? existing.best_seller : body.bestSeller === true ? 1 : 0, id));
+        (await database.prepare("UPDATE products SET name = ?, price = ?, stock = ?, category = ?, brand = ?, image = ?, sizes_json = ?, description = ?, colors_json = ?, best_seller = ?, videos_json = ? WHERE id = ?")
+            .run(body.name, Number(body.price), Number(body.stock), body.category, body.brand || "Other", image, sizes, String(body.description ?? existing.description ?? "").slice(0, 5000), colors, body.bestSeller === undefined ? existing.best_seller : body.bestSeller === true ? 1 : 0, videos, id));
         return sendJson(response, 200, publicProduct(await database.prepare("SELECT * FROM products WHERE id = ?").get(id)));
     }
 
