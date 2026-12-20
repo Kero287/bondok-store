@@ -22,10 +22,10 @@
                     <label>Price (EGP)<input name="price" type="number" min="0" required></label>
                     <label>Stock<input name="stock" type="number" min="0" required></label>
                     <label>Category<select name="category" required><option>T-Shirts</option><option>Hoodie</option><option>Jackets</option><option>Knitwear</option><option>Swetpants</option><option>Accessories</option></select></label>
-                    <label class="admin-feature-choice"><input type="checkbox" name="bestSeller"> Show in Best Sellers<small>Only products you select here appear in Best Sellers.</small></label>
+                    <label class="admin-feature-choice"><input type="checkbox" name="bestSeller"> Show on homepage (Best Sellers)<small>Select this to display the product on the homepage.</small></label>
                     <label>Available colors<input name="colors" placeholder="Black, White, Navy"><small>Separate available colors with commas. Leave empty for products without color options.</small></label>
-                    <label>Available sizes<input name="sizes" value="S, M, L, XL" placeholder="S, M, L, XL or One size" required><small>Separate sizes with commas. Stock is the total across all sizes.</small></label>
-                    <label>Product description<textarea name="description" rows="3" maxlength="5000" placeholder="Fit, fabric, and product details"></textarea></label>
+                    <label>Available sizes<input name="sizes" value="S, M, L, XL" placeholder="S, M, L, XL or One size" required><small>Separate sizes with commas. Enable quantities per size below to calculate total stock automatically.</small></label>
+                    <label class="admin-feature-choice"><input type="checkbox" name="trackSizeStock"> Set quantity for each size<small>Existing products keep their total stock until you enable this option.</small></label><div id="size-stock-fields" class="admin-size-stock" hidden></div><label>Product description<textarea name="description" rows="3" maxlength="5000" placeholder="Fit, fabric, and product details"></textarea></label>
                     <fieldset class="product-upload-field"><legend>Product media</legend><p>Upload 1 is the main photo shown in the shop. Add more photos or videos for customers to browse.</p><div id="product-uploads" class="product-uploads"></div><button type="button" class="upload-add" data-add-photo>Add another photo</button><button type="button" class="upload-add" data-add-video>Add a video</button><p id="upload-status" role="status" aria-live="polite"></p></fieldset>
                     <div class="admin-product-actions"><button class="primary-button" id="product-submit" type="submit">Add product</button><button class="admin-refresh" type="button" data-cancel-product hidden>Cancel edit</button></div>
                 </fieldset>
@@ -36,7 +36,7 @@
             </section>
             <section class="admin-featured" aria-labelledby="admin-best-sellers-title">
                 <h3 id="admin-best-sellers-title">Best Sellers</h3>
-                <p>Add an existing product using Add to Best Sellers, or create a new Best Seller here. Removing it from Best Sellers keeps it in the store.</p>
+                <p>Choose Show on homepage beside any product to feature it in the homepage Best Sellers section. Hide from homepage removes it from that section only; the product stays in the store. The homepage shows up to 8 selected products.</p><p id="homepage-feature-status" role="status" aria-live="polite"></p>
                 <div class="admin-best-seller-controls">
                     <label>Best Sellers brand<select id="best-seller-brand"><option value="">All brands</option></select></label>
                     <button class="admin-refresh" type="button" data-new-best-seller>Add new Best Seller</button>

@@ -4,7 +4,7 @@ const { readFile } = require("node:fs/promises");
 const { join, normalize, extname } = require("node:path");
 const { openDatabase } = require("./database");
 const publicFiles = require("./public-files");
-const paymob = require("./paymob");
+
 const { getProductsWithSales } = require("./catalog");
 const shippingRates = require("./shipping-rates.json");
 
@@ -123,6 +123,7 @@ async function ensureCommerceSchema() {
     await ensureColumn("orders", "paymob_order_id", "TEXT DEFAULT NULL");
     await database.exec("CREATE UNIQUE INDEX IF NOT EXISTS orders_paymob_order ON orders(paymob_order_id)");
     await ensureColumn("products", "colors_json", "TEXT NOT NULL DEFAULT '[]'");
+    await ensureColumn("products", "size_stock_json", "TEXT DEFAULT NULL");
     await ensureColumn("products", "sizes_json", "TEXT NOT NULL DEFAULT '[]'");
     await ensureColumn("products", "description", "TEXT NOT NULL DEFAULT ''");
     await ensureColumn("products", "videos_json", "TEXT NOT NULL DEFAULT '[]'");
@@ -153,8 +154,18 @@ function publicProduct(product) {
     let videos;
     try { videos = JSON.parse(product.videos_json || "[]"); } catch { videos = []; }
     if (!Array.isArray(videos)) videos = [];
-    const { sizes_json, colors_json, videos_json, ...rest } = product;
-    return { ...rest, image: images[0] || "", images, videos, sizes, colors, bestSeller: product.best_seller === 1 };
+    let sizeStock = null;
+    try { sizeStock = JSON.parse(product.size_stock_json || "null"); } catch {}
+    const { sizes_json, colors_json, videos_json, size_stock_json, ...rest } = product;
+    return { ...rest, image: images[0] || "", images, videos, sizes, colors, sizeStock, bestSeller: product.best_seller === 1 };
+}
+
+function sizeInventory(body, sizes, existing) {
+    const value = body.sizeStock === undefined ? existing?.sizeStock : body.sizeStock;
+    if (value == null) return { json: null, stock: Number(body.stock) };
+    const labels = JSON.parse(sizes);
+    if (typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !labels.includes(key)) || labels.some(key => !Object.hasOwn(value, key) || !Number.isSafeInteger(value[key]) || value[key] < 0 || value[key] > 1000000)) return null;
+    return { json: JSON.stringify(value), stock: labels.reduce((sum, key) => sum + value[key], 0) };
 }
 
 function productColors(body, existing) {
@@ -234,40 +245,6 @@ async function requireUser(request, response, role) {
 async function handleApi(request, response, pathname) {
     if (request.method === "GET" && pathname === "/api/payment-options") {
         return sendJson(response, 200, { card: false, transfer: ["instapay", "vodafone_cash"] });
-    }
-    if (request.method === "GET" && pathname === "/api/payment-status") {
-        const key = new URL(request.url, "http://localhost").searchParams.get("key");
-        if (!/^[a-f0-9-]{32,64}$/i.test(key || "")) return sendJson(response, 400, { error: "Invalid order key." });
-        const order = await database.prepare("SELECT id, total, payment_status FROM orders WHERE checkout_key = ? AND payment = 'Paymob card'").get(key);
-        return sendJson(response, order ? 200 : 404, order || { error: "Order not found." });
-    }
-    if (request.method === "GET" && pathname === "/api/card-checkout") {
-        const key = new URL(request.url, "http://localhost").searchParams.get("key");
-        if (!/^[a-f0-9-]{32,64}$/i.test(key || "")) return sendJson(response, 400, { error: "Invalid order key." });
-        const order = await database.prepare("SELECT id, total, payment_status, paymob_checkout_url, created_at FROM orders WHERE checkout_key = ? AND payment = 'Paymob card'").get(key);
-        if (!order) return sendJson(response, 404, { error: "Order not found." });
-        if (order.payment_status === "Paid") return sendJson(response, 200, { id: order.id, total: order.total, paid: true });
-        if (Date.now() - Date.parse(order.created_at) >= 3600000) return sendJson(response, 410, { error: "This payment session has expired. Contact the store with order #" + order.id + " to continue." });
-        if (!order.paymob_checkout_url) return sendJson(response, 409, { error: "Payment is not ready. Please try again shortly." });
-        const checkout = new URL(order.paymob_checkout_url);
-        return sendJson(response, 200, { id: order.id, total: order.total, publicKey: checkout.searchParams.get('publicKey'), clientSecret: checkout.searchParams.get('clientSecret') });
-    }
-    if (request.method === "POST" && pathname === "/api/paymob/callback") {
-        const body = await parseBody(request);
-        if (body.type !== "TRANSACTION") return sendJson(response, 200, { ignored: true });
-        const obj = body.obj;
-        const signature = new URL(request.url, "http://localhost").searchParams.get("hmac");
-        if (!paymob.verifyCallback(obj, signature, process.env.PAYMOB_HMAC_SECRET)) return sendJson(response, 401, { error: "Invalid payment signature." });
-        const order = await database.prepare("SELECT id, total FROM orders WHERE paymob_order_id = ? AND payment = 'Paymob card'").get(String(obj.order.id));
-        if (!order) return sendJson(response, 503, { error: "Payment reference is not ready; retry callback." });
-        if (Number(obj.amount_cents) !== Math.round(order.total * 100) || obj.currency !== "EGP" || Number(obj.integration_id) !== Number(process.env.PAYMOB_CARD_INTEGRATION_ID)) return sendJson(response, 400, { error: "Payment details do not match the order." });
-        if (obj.pending === false && obj.success === true && obj.error_occured === false && obj.is_refunded === false && obj.is_voided === false && obj.is_auth === false) {
-            // Conditional update makes replayed callbacks harmless; fulfillment is handled separately.
-            await database.prepare("UPDATE orders SET payment_status = 'Paid', status = 'Confirmed', remaining_amount = 0, payment_reference = ?, payment_reviewed_at = ? WHERE id = ? AND payment_status IN ('Awaiting Card Payment', 'Card Payment Failed')").run(String(obj.id), now(), order.id);
-        } else if (obj.pending === false && obj.success === false) {
-            await database.prepare("UPDATE orders SET payment_status = 'Card Payment Failed', status = 'Payment Failed' WHERE id = ? AND payment_status = 'Awaiting Card Payment'").run(order.id);
-        }
-        return sendJson(response, 200, { ok: true });
     }
     if (request.method === "GET" && pathname === "/api/shipping-rates") {
         return sendJson(response, 200, { currency: "EGP", rates: shippingRates.rates.map(({ id, name, price }) => ({ id, name, price })) });
@@ -355,22 +332,20 @@ async function handleApi(request, response, pathname) {
         if (!destination) return sendJson(response, 400, { error: "Choose a valid governorate." });
         const checkoutKey = typeof body.checkoutKey === "string" && /^[a-f0-9-]{32,64}$/i.test(body.checkoutKey) ? body.checkoutKey : null;
         if (checkoutKey) {
-            const previous = await database.prepare("SELECT id, total, subtotal, shipping_fee, status, payment, paymob_checkout_url FROM orders WHERE checkout_key = ?").get(checkoutKey);
+            const previous = await database.prepare("SELECT id, total, subtotal, shipping_fee, status, payment FROM orders WHERE checkout_key = ?").get(checkoutKey);
             if (previous) {
-                if (previous.payment === "Paymob card" && !previous.paymob_checkout_url) return sendJson(response, 409, { error: "This payment needs review. Contact the store with order #" + previous.id + " before trying again." });
-                return sendJson(response, 200, { id: previous.id, total: previous.total, subtotal: previous.subtotal, status: previous.status, shipping: previous.shipping_fee, checkoutUrl: previous.paymob_checkout_url || undefined });
+                return sendJson(response, 200, { id: previous.id, total: previous.total, subtotal: previous.subtotal, status: previous.status, shipping: previous.shipping_fee });
             }
         }
-        const isCard = false;
         const isCashDeposit = body.paymentMethod === "cash_deposit";
-        const paymentMethod = isCard ? "Paymob card" : isCashDeposit ? "Cash on Delivery deposit" : null;
+        const paymentMethod = isCashDeposit ? "Cash on Delivery deposit" : null;
         if (!paymentMethod) return sendJson(response, 400, { error: "Choose a valid payment method." });
         const depositChannel = String(body.depositChannel || "");
-        if (!isCard && !["instapay", "vodafone_cash"].includes(depositChannel)) {
+        if (!["instapay", "vodafone_cash"].includes(depositChannel)) {
             return sendJson(response, 400, { error: "Choose InstaPay or Vodafone Cash for your payment." });
         }
         const screenshot = String(body.paymentScreenshot || "");
-        if (!isCard && (!/^data:image\/(png|jpe?g|webp);base64,/i.test(screenshot) || screenshot.length > 13_333_360 || Buffer.from(screenshot.split(",")[1] || "", "base64").length >= 10_000_000)) {
+        if ((!/^data:image\/(png|jpe?g|webp);base64,/i.test(screenshot) || screenshot.length > 13_333_360 || Buffer.from(screenshot.split(",")[1] || "", "base64").length >= 10_000_000)) {
             return sendJson(response, 400, { error: "Upload a PNG, JPG, or WebP payment screenshot (under 10 MB)." });
         }
         // Never trust prices supplied by the browser.
@@ -387,6 +362,10 @@ async function handleApi(request, response, pathname) {
             if (product.colors.length && !product.colors.includes(item.color)) return sendJson(response, 400, { error: `Choose an available color for ${product.name}.` });
             const totalQuantity = (quantities.get(product.id) || 0) + quantity;
             if (totalQuantity > product.stock) return sendJson(response, 400, { error: `The requested quantity of ${product.name} exceeds available stock.` });
+            const sizeKey = `${product.id}:${item.size}`;
+            const sizeQuantity = (quantities.get(sizeKey) || 0) + quantity;
+            if (product.sizeStock && sizeQuantity > (product.sizeStock[item.size] || 0)) return sendJson(response, 400, { error: `Not enough stock for ${product.name}, size ${item.size}.` });
+            quantities.set(sizeKey, sizeQuantity);
             quantities.set(product.id, totalQuantity);
             const existing = items.find(line => line.id === product.id && line.size === item.size && (line.color || "") === (item.color || ""));
             if (existing) existing.quantity += quantity;
@@ -396,7 +375,7 @@ async function handleApi(request, response, pathname) {
         const total = Math.round((subtotal + destination.price) * 100) / 100;
         const depositAmount = isCashDeposit ? destination.price + Math.min(50, subtotal) : total;
         const paymentStatus = isCashDeposit ? "Pending Deposit Verification" : "Pending Payment Verification";
-        const paymentLabel = isCard ? paymentMethod : `${paymentMethod} (${depositChannel === "instapay" ? "InstaPay" : "Vodafone Cash"})`;
+        const paymentLabel = `${paymentMethod} (${depositChannel === "instapay" ? "InstaPay" : "Vodafone Cash"})`;
         // Older stores require an owner on each order. Guests receive an opaque,
         // non-login identity; their actual email belongs only to the order.
         let userId = user?.id;
@@ -409,15 +388,6 @@ async function handleApi(request, response, pathname) {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(userId, body.name.trim(), body.phone.trim(), body.address.trim(), paymentLabel, JSON.stringify(items), total, paymentStatus, paymentStatus, screenshot, depositAmount, total, now(), body.email.trim(), destination.name, destination.price, subtotal, checkoutKey);
         const id = Number(result.lastInsertRowid);
-        if (isCard) {
-            try {
-                const checkout = await paymob.createCheckout({ id, total, name: body.name, customer_email: body.email, phone: body.phone, address: body.address, governorate: destination.name }, process.env);
-                await database.prepare("UPDATE orders SET paymob_checkout_url = ?, paymob_order_id = ? WHERE id = ?").run(checkout.url, checkout.reference, id);
-                return sendJson(response, 201, { id, total, checkoutUrl: checkout.url });
-            } catch {
-                return sendJson(response, 502, { error: `Unable to start card payment for order #${id}. Contact the store before trying again.` });
-            }
-        }
         return sendJson(response, 201, { id, subtotal, shipping: destination.price, total, status: paymentStatus });
     }
 
@@ -452,8 +422,10 @@ async function handleApi(request, response, pathname) {
         if (!colors) return sendJson(response, 400, { error: "Enter valid available colors." });
         const sizes = productSizes(body);
         if (!sizes) return sendJson(response, 400, { error: "Enter valid available sizes." });
-        const result = (await database.prepare("INSERT INTO products (name, price, stock, category, brand, image, created_at, sizes_json, description, colors_json, best_seller, videos_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .run(body.name, Number(body.price), Number(body.stock), body.category, body.brand || "Other", image, now(), sizes, String(body.description || "").slice(0, 5000), colors, body.bestSeller === true ? 1 : 0, videos));
+        const inventory = sizeInventory(body, sizes);
+        if (!inventory) return sendJson(response, 400, { error: "Enter a non-negative whole quantity for every size." });
+        const result = (await database.prepare("INSERT INTO products (name, price, stock, category, brand, image, created_at, sizes_json, description, colors_json, best_seller, videos_json, size_stock_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(body.name, Number(body.price), inventory.stock, body.category, body.brand || "Other", image, now(), sizes, String(body.description || "").slice(0, 5000), colors, body.bestSeller === true ? 1 : 0, videos, inventory.json));
         return sendJson(response, 201, publicProduct(await database.prepare("SELECT * FROM products WHERE id = ?").get(result.lastInsertRowid)));
     }
 
@@ -474,8 +446,10 @@ async function handleApi(request, response, pathname) {
         if (!colors) return sendJson(response, 400, { error: "Enter valid available colors." });
         const sizes = productSizes(body, publicProduct(existing));
         if (!sizes) return sendJson(response, 400, { error: "Enter valid available sizes." });
-        (await database.prepare("UPDATE products SET name = ?, price = ?, stock = ?, category = ?, brand = ?, image = ?, sizes_json = ?, description = ?, colors_json = ?, best_seller = ?, videos_json = ? WHERE id = ?")
-            .run(body.name, Number(body.price), Number(body.stock), body.category, body.brand || "Other", image, sizes, String(body.description ?? existing.description ?? "").slice(0, 5000), colors, body.bestSeller === undefined ? existing.best_seller : body.bestSeller === true ? 1 : 0, videos, id));
+        const inventory = sizeInventory(body, sizes, publicProduct(existing));
+        if (!inventory) return sendJson(response, 400, { error: "Enter a non-negative whole quantity for every size." });
+        (await database.prepare("UPDATE products SET name = ?, price = ?, stock = ?, category = ?, brand = ?, image = ?, sizes_json = ?, description = ?, colors_json = ?, best_seller = ?, videos_json = ?, size_stock_json = ? WHERE id = ?")
+            .run(body.name, Number(body.price), inventory.stock, body.category, body.brand || "Other", image, sizes, String(body.description ?? existing.description ?? "").slice(0, 5000), colors, body.bestSeller === undefined ? existing.best_seller : body.bestSeller === true ? 1 : 0, videos, inventory.json, id));
         return sendJson(response, 200, publicProduct(await database.prepare("SELECT * FROM products WHERE id = ?").get(id)));
     }
 

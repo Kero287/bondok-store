@@ -22,9 +22,11 @@
         if (product.colors?.length && !product.colors.includes(color)) throw new Error("Please select an available color.");
         const total = items.filter(item => item.id === product.id).reduce((sum, item) => sum + item.quantity, 0);
         if (!Number.isInteger(quantity) || quantity < 1 || total + quantity > product.stock) throw new Error("This is the maximum available quantity.");
+        const sizeTotal = items.filter(item => item.id === product.id && item.size === size).reduce((sum, item) => sum + item.quantity, 0);
+        if (product.sizeStock && sizeTotal + quantity > (product.sizeStock[size] || 0)) throw new Error("Not enough stock for this size.");
         const existing = items.find(item => item.id === product.id && item.size === size && (item.color || "") === color);
         if (existing) existing.quantity += quantity;
-        else items.push({ id: product.id, name: product.name, image: product.image, price: product.price, stock: product.stock, size, color, quantity });
+        else items.push({ id: product.id, name: product.name, image: product.image, price: product.price, stock: product.stock, sizeStock: product.sizeStock, size, color, quantity });
         save();
     }
     function ensureDrawer() {
@@ -65,6 +67,8 @@
             const delta = Number(change.dataset.delta);
             const total = items.filter(line => line.id === item.id).reduce((sum, line) => sum + line.quantity, 0);
             if (delta > 0 && total >= item.stock) return;
+            const sizeTotal = items.filter(line => line.id === item.id && line.size === item.size).reduce((sum, line) => sum + line.quantity, 0);
+            if (delta > 0 && item.sizeStock && sizeTotal >= (item.sizeStock[item.size] || 0)) return;
             item.quantity += delta;
             if (item.quantity < 1) items.splice(index, 1);
         }

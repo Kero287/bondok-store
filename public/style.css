@@ -2514,3 +2514,4 @@ html[dir=rtl] .category-transition-caption::after { transform-origin:right; }
  .nav-links > .site-preferences { width:100%; justify-content:flex-start; margin:8px 0 0; padding-top:16px; border-top:1px solid var(--line); }
  .nav-links > .site-preferences button { min-height:44px; padding-inline:16px; }
 }
+.admin-size-stock{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:12px;grid-column:1/-1;padding:16px;border:1px solid var(--line)}.admin-size-stock[hidden]{display:none}.admin-size-stock label{display:flex;flex-direction:column;gap:8px}.admin-size-stock input{width:100%;min-width:0}

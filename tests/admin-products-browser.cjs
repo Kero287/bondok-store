@@ -201,6 +201,22 @@ const publicFiles = new Set(require('../public-files'));
                 assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${lang} layout at ${width}px`);
             }
         }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.locator('#admin-products [data-edit-product]').first().click();
+        await page.fill('[name=sizes]', 'S, M');
+        await page.check('[name=trackSizeStock]');
+        await page.fill('[data-size-quantity="S"]', '2');
+        await page.fill('[data-size-quantity="M"]', '5');
+        assert.equal(await page.inputValue('[name=stock]'), '7');
+        await page.click('#product-submit');
+        await page.waitForFunction(() => document.querySelector('#upload-status').textContent.includes('saved'));
+        assert.deepEqual(writes.at(-1).data.sizeStock, { S: 2, M: 5 });
+        await page.locator('#admin-products [data-edit-product]').first().click();
+        assert.equal(await page.inputValue('[data-size-quantity="S"]'), '2');
+        assert.equal(await page.inputValue('[data-size-quantity="M"]'), '5');
+        await page.fill('[name=sizes]', 'S, M, L');
+        assert.equal(await page.inputValue('[data-size-quantity="S"]'), '2');
+        assert.equal(await page.inputValue('[data-size-quantity="L"]'), '0');
         assert.deepEqual(errors, []);
         console.log('Passed: existing Best Sellers visible without a brand, independent brand filter, new Best Seller flow before brand selection, direct inclusion/removal with draft preservation, create/save/filter reset, edit/cancel/switch, failed-save retry, delete, and English/Arabic responsive layouts.');
     } finally {

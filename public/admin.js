@@ -5,6 +5,7 @@ let productPhotos = [""];
 let productVideos = [];
 let photoBusy = false;
 let newBestSeller = false;
+let sizeStockDraft = {};
 
 function renderPhotoUploads() {
     const container = document.querySelector("#product-uploads");
@@ -175,7 +176,7 @@ function renderProducts() {
     formStatus.textContent = newBestSeller && !brand ? "Choose a brand above to continue adding your new Best Seller." : "";
     document.querySelector("#admin-products-title").textContent = brand ? `${brand} · Products (${products.length})` : "Brand products";
     document.querySelector("#admin-best-sellers-title").textContent = bestSellerBrand ? `${bestSellerBrand} · Best Sellers (${bestSellers.length})` : `Best Sellers (${bestSellers.length})`;
-    const row = (product, featured = false) => `<div class="admin-product"><span>${escapeAdmin(product.name)} · ${escapeAdmin(product.brand || "Other")} · ${escapeAdmin(product.category)} · ${price(product.price)} · ${Number(product.stock)} in stock</span><span class="admin-row-actions"><button type="button" data-edit-product="${product.id}">Edit</button>${featured ? `<button type="button" data-remove-best-seller="${product.id}">Remove from Best Sellers</button>` : !product.bestSeller ? `<button type="button" data-add-best-seller="${product.id}">Add to Best Sellers</button>` : ""}<button type="button" data-delete-product="${product.id}">Delete product</button></span></div>`;
+    const row = (product, featured = false) => `<div class="admin-product"><span>${escapeAdmin(product.name)} · ${escapeAdmin(product.brand || "Other")} · ${escapeAdmin(product.category)} · ${price(product.price)} · ${Number(product.stock)} in stock</span><span class="admin-row-actions"><button type="button" data-edit-product="${product.id}">Edit</button>${featured || product.bestSeller ? `<button type="button" ${featured ? 'data-remove-best-seller' : 'data-hide-homepage'}="${product.id}" aria-pressed="true">إخفاء من الرئيسية</button>` : `<button type="button" data-add-best-seller="${product.id}" aria-pressed="false">عرض في الرئيسية</button>`}<button type="button" data-delete-product="${product.id}">Delete product</button></span></div>`;
     document.querySelector("#admin-products").innerHTML = !brand ? "<p>Select a brand to view its products.</p>" : products.map(product => row(product)).join("") || "<p>No products for this brand yet. Add the first one above.</p>";
     document.querySelector("#admin-best-sellers").innerHTML = bestSellers.map(product => row(product, true)).join("") || (bestSellerBrand ? "<p>No Best Sellers for this brand yet.</p>" : "<p>No Best Sellers selected yet.</p>");
 }
@@ -184,6 +185,8 @@ function resetProductForm(brand, category, bestSeller = false) {
     const form = document.querySelector("#product-form");
     newBestSeller = bestSeller;
     form.reset();
+    sizeStockDraft = {};
+    renderSizeStock(false);
     form.elements.id.value = "";
     form.elements.brand.value = brand;
     if (category) form.elements.category.value = category;
@@ -299,6 +302,9 @@ document.addEventListener("click", async (event) => {
         form.elements.brand.value = product.brand || "Other";
         form.elements.bestSeller.checked = product.bestSeller === true;
         form.elements.sizes.value = product.sizes.join(", ");
+        form.elements.trackSizeStock.checked = !!product.sizeStock;
+        sizeStockDraft = { ...(product.sizeStock || {}) };
+        renderSizeStock(false);
         form.elements.colors.value = (product.colors || []).join(", ");
         productPhotos = [...(product.images?.length ? product.images : [product.image])];
         productVideos = [...(product.videos || [])];
@@ -326,21 +332,24 @@ document.addEventListener("click", async (event) => {
         (form.elements.brand.value ? form.elements.name : form.elements.brand).focus({ preventScroll: true });
         return;
     }
-    const featureAction = event.target.closest("[data-add-best-seller], [data-remove-best-seller]");
+    const featureAction = event.target.closest("[data-add-best-seller], [data-remove-best-seller], [data-hide-homepage]");
     if (featureAction) {
         if (photoBusy) return;
         const bestSeller = featureAction.hasAttribute("data-add-best-seller");
-        const product = adminProducts.find(item => item.id === Number(featureAction.dataset.addBestSeller || featureAction.dataset.removeBestSeller));
+        const product = adminProducts.find(item => item.id === Number(featureAction.dataset.addBestSeller || featureAction.dataset.removeBestSeller || featureAction.dataset.hideHomepage));
         if (!product) return;
         featureAction.disabled = true;
+        featureAction.setAttribute("aria-busy", "true");
         try {
             await adminApi(`/api/products/${product.id}`, { method: "PUT", body: JSON.stringify({ ...product, bestSeller }) });
             if (bestSeller) document.querySelector("#best-seller-brand").value = "";
             const form = document.querySelector("#product-form");
             if (Number(form.elements.id.value) === product.id) form.elements.bestSeller.checked = bestSeller;
             await loadProducts();
+            const status = document.querySelector("#homepage-feature-status");
+            if (status) status.textContent = bestSeller ? "Product is now shown in Best Sellers on the homepage." : "Product hidden from the homepage. It remains available in the store.";
         } catch (error) { alert(error.message); }
-        finally { featureAction.disabled = false; }
+        finally { featureAction.disabled = false; featureAction.removeAttribute("aria-busy"); }
         return;
     }
     const removeVideo = event.target.closest("[data-remove-video]");
@@ -370,6 +379,7 @@ document.querySelector("#product-form")?.addEventListener("submit", async (event
     if (!data.brand) return;
     const path = data.id ? `/api/products/${data.id}` : "/api/products";
     data.bestSeller = form.elements.bestSeller.checked;
+    data.sizeStock = form.elements.trackSizeStock.checked ? Object.fromEntries([...document.querySelectorAll("[data-size-quantity]")].map(input => [input.dataset.sizeQuantity, Number(input.value)])) : null;
     const selectedCategory = data.category;
     const selectedBrand = data.brand;
     const images = productPhotos.filter(Boolean), videos = productVideos.filter(Boolean);
@@ -406,3 +416,22 @@ document.querySelector("#best-seller-brand")?.addEventListener("change", renderP
         window.location.href = "login.html";
     }
 })();
+
+function renderSizeStock(preserve = true) {
+ const form = document.querySelector('#product-form'); if (!form) return;
+ const container = document.querySelector('#size-stock-fields');
+ if (preserve) container.querySelectorAll('[data-size-quantity]').forEach(input => sizeStockDraft[input.dataset.sizeQuantity] = input.value);
+ container.replaceChildren(); container.hidden = !form.elements.trackSizeStock.checked;
+ form.elements.stock.readOnly = form.elements.trackSizeStock.checked;
+ if (container.hidden) return;
+ const sizes = [...new Set(form.elements.sizes.value.split(',').map(s => s.trim()).filter(Boolean))];
+ sizes.forEach(size => { const label = document.createElement('label'); label.textContent = size; const input = document.createElement('input'); input.type = 'number'; input.min = '0'; input.max = '1000000'; input.step = '1'; input.required = true; input.dataset.sizeQuantity = size; input.value = sizeStockDraft[size] ?? 0; label.append(input); container.append(label); });
+ updateSizeTotal();
+}
+function updateSizeTotal() {
+ const form = document.querySelector('#product-form');
+ if(form?.elements.trackSizeStock.checked) form.elements.stock.value = [...document.querySelectorAll('[data-size-quantity]')].reduce((sum, input) => sum + Number(input.value || 0), 0);
+}
+document.querySelector('[name=trackSizeStock]')?.addEventListener('change', renderSizeStock);
+document.querySelector('#product-form [name=sizes]')?.addEventListener('input', renderSizeStock);
+document.querySelector('#size-stock-fields')?.addEventListener('input', updateSizeTotal);

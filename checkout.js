@@ -25,6 +25,10 @@
             if (!product.sizes.includes(line.size)) return `Choose an available size for ${product.name} on the product page before checkout.`;
             if (product.colors?.length && !product.colors.includes(line.color)) return `Choose an available color for ${product.name} on the product page before checkout.`;
             const quantity = (totals.get(line.id) || 0) + line.quantity;
+            const sizeKey = `${line.id}:${line.size}`;
+            const sizeQuantity = (totals.get(sizeKey) || 0) + line.quantity;
+            if (product.sizeStock && sizeQuantity > (product.sizeStock[line.size] || 0)) return `Update the quantity for ${product.name}, size ${line.size}.`;
+            totals.set(sizeKey, sizeQuantity);
             totals.set(line.id, quantity);
             if (!Number.isInteger(line.quantity) || line.quantity < 1 || quantity > product.stock) return `Update the quantity of ${product.name}; there are ${product.stock} available.`;
         }
@@ -66,9 +70,8 @@
         event.preventDefault();
         if (!ready || submitting || !lines.length || validateLines()) return;
         const data = new FormData(form);
-        const isCard = false;
         const screenshot = data.get("paymentScreenshot");
-        if (!isCard && (!(screenshot instanceof File) || !screenshot.size || !["image/png", "image/jpeg", "image/webp"].includes(screenshot.type) || screenshot.size >= 10_000_000)) {
+        if ((!(screenshot instanceof File) || !screenshot.size || !["image/png", "image/jpeg", "image/webp"].includes(screenshot.type) || screenshot.size >= 10_000_000)) {
             message.textContent = "Upload a JPG, PNG, or WebP payment receipt under 10 MB."; return;
         }
         submitting = true; form.querySelectorAll("input, select, textarea").forEach(input => input.disabled = true); submit.disabled = true; submit.textContent = "Placing order..."; message.textContent = "";
@@ -100,11 +103,6 @@
                 governorate: data.get("governorate"), paymentMethod: data.get("paymentMethod"), depositChannel: data.get("depositChannel"),
                 paymentScreenshot, checkoutKey, items: lines.map(({ id, size, color, quantity }) => ({ id, size, color, quantity }))
             }) });
-            if (result.checkoutUrl) {
-                sessionStorage.setItem("bondok-pending-card", JSON.stringify({ key: checkoutKey, buyNow, lines }));
-                location.assign("card-payment.html");
-                return;
-            }
             ready = false;
             if (buyNow) sessionStorage.removeItem("bondok-buy-now");
             else { BondokCommerce.items.length = 0; BondokCommerce.save(); }
@@ -119,32 +117,6 @@
     });
     (async () => {
         try {
-            if (new URLSearchParams(location.search).get("payment") === "return") {
-                let pending;
-                try { pending = JSON.parse(sessionStorage.getItem("bondok-pending-card") || "null"); } catch {}
-                document.querySelector("#checkout-layout").hidden = true;
-                const result = document.querySelector("#checkout-success"); result.hidden = false;
-                if (!pending) { result.innerHTML = '<h1>Payment processing</h1><p>Contact the store to check your order confirmation.</p><a href="shop.html">Continue shopping</a>'; return; }
-                async function refreshPayment() {
-                    const order = await api(`/api/payment-status?key=${encodeURIComponent(pending.key)}`);
-                    const paid = order.payment_status === "Paid";
-                    result.innerHTML = `<h1>${paid ? "Payment confirmed" : order.payment_status === "Card Payment Failed" ? "Payment unsuccessful" : "Waiting for payment confirmation"}</h1><p>Order #${Number(order.id)} / ${money(order.total)}</p><p>${paid ? "Your order will arrive within 48 working hours." : "Your order is only confirmed after Paymob verifies the payment."}</p>${paid ? '' : '<button type="button" class="primary-button" id="refresh-payment">Check payment status</button>'}<a href="shop.html">Continue shopping</a><p id="payment-return-message" role="status"></p>`;
-                    result.querySelector("#refresh-payment")?.addEventListener("click", () => refreshPayment().catch(error => { result.querySelector("#payment-return-message").textContent = error.message; }));
-                    if (paid) {
-                        sessionStorage.removeItem(`bondok-checkout-key-${pending.buyNow ? "buy" : "cart"}`);
-                        if (pending.buyNow) sessionStorage.removeItem("bondok-buy-now");
-                        else {
-                            for (const purchased of pending.lines) {
-                                const item = BondokCommerce.items.find(item => item.id === purchased.id && item.size === purchased.size && (item.color || "") === (purchased.color || ""));
-                                if (item) { item.quantity -= purchased.quantity; if (item.quantity <= 0) BondokCommerce.items.splice(BondokCommerce.items.indexOf(item), 1); }
-                            }
-                            BondokCommerce.save();
-                        }
-                        sessionStorage.removeItem("bondok-pending-card");
-                    }
-                }
-                await refreshPayment(); return;
-            }
             const [shipping, products] = await Promise.all([api("/api/shipping-rates"), api("/api/products")]);
             rates = shipping.rates; catalog = products;
             form.elements.governorate.innerHTML = '<option value="">Select your governorate</option>' + rates.map(rate => `<option value="${rate.id}">${escape(rate.name)}</option>`).join("");
@@ -159,6 +131,6 @@
                 } catch { /* Guest checkout stays available if the session expired. */ }
             }
             ready = true; renderSummary();
-        } catch (error) { if (new URLSearchParams(location.search).get("payment") === "return") { document.querySelector("#checkout-success").textContent = `Unable to check payment: ${error.message}. Refresh to check again.`; return; } message.textContent = `Unable to load checkout: ${error.message} Refresh to try again.`; }
+        } catch (error) { message.textContent = `Unable to load checkout: ${error.message} Refresh to try again.`; }
     })();
 })();
