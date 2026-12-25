@@ -58,3 +58,31 @@ body:has(#product-detail) .help-breadcrumb{display:none}.detail-layout{grid-temp
 #best-seller{padding-block:32px 56px}
 #best-seller-title{margin:0 0 24px}
 #best-seller .clear-filter[hidden]{display:none}
+
+@media (max-width:989px) {
+  :root { --mobile-bar-height: calc(60px + env(safe-area-inset-bottom, 0px)); }
+  html { scroll-padding-bottom: var(--mobile-bar-height); }
+  body { padding-bottom: var(--mobile-bar-height); }
+  .navbar.header .brand { grid-column: 2; grid-row: 1; }
+  .navbar .nav-actions {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    height: var(--mobile-bar-height);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: #fff;
+    border-top: 1px solid #e7e7e7;
+    box-shadow: 0 -3px 14px #00000008;
+    justify-content: space-around;
+    z-index: 2;
+  }
+  .navbar .nav-actions .account-link { display: inline-flex; }
+  .nav-actions > .store-icon, .nav-actions .header-search summary { width: 48px; height: 48px; }
+  .nav-actions .header-search-panel {
+    position: fixed;
+    inset: auto 0 var(--mobile-bar-height);
+    min-height: 0;
+    box-shadow: 0 -4px 16px #0001;
+  }
+  .store-mobile-menu { bottom: var(--mobile-bar-height); }
+}
