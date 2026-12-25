@@ -52,9 +52,5 @@ body:has(#product-detail) .help-breadcrumb{display:none}.detail-layout{grid-temp
 .collection-list .media>.print-local{color:#273125;background:#d7dece;font-family:Georgia,serif;font-style:italic}
 
 @media(max-width:749px){
-  .collection-list.slider.slider--tablet{direction:rtl;scroll-padding:0 1.5rem 0 0}
-  .collection-list.slider.grid--peek .grid__item:first-of-type{margin-left:0;margin-right:1.5rem}
-  .collection-list.slider.grid--peek:after{margin-left:0;margin-right:calc(-1 * var(--grid-mobile-horizontal-spacing))}
-  .collection-list.slider + .slider-buttons{flex-direction:row-reverse;direction:ltr}
-  .slider-buttons [data-brand-prev],.slider-buttons [data-brand-next]{transform:scaleX(-1)}
+  .collection-list.slider.slider--tablet, .collection-list.slider + .slider-buttons{direction:ltr}
 }
