@@ -54,3 +54,7 @@ body:has(#product-detail) .help-breadcrumb{display:none}.detail-layout{grid-temp
 @media(max-width:749px){
   .collection-list.slider.slider--tablet, .collection-list.slider + .slider-buttons{direction:ltr}
 }
+
+#best-seller{padding-block:32px 56px}
+#best-seller-title{margin:0 0 24px}
+#best-seller .clear-filter[hidden]{display:none}

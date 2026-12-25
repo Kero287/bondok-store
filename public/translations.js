@@ -16,6 +16,7 @@
         'Add new Best Seller': 'إضافة منتج جديد للأكثر مبيعًا',
         'Best Sellers brand': 'فلتر براند الأكثر مبيعًا',
         'All brands': 'كل البراندات',
+        'Best Seller': 'الأكثر مبيعًا',
         'Loading Best Sellers...': 'جاري تحميل الأكثر مبيعًا...',
         'No Best Sellers selected yet.': 'مفيش منتجات مختارة في الأكثر مبيعًا لسه.',
         'Choose a brand above to continue adding your new Best Seller.': 'اختار البراند من فوق عشان تكمل إضافة المنتج الجديد للأكثر مبيعًا.',

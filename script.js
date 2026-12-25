@@ -140,6 +140,7 @@ function renderProducts() {
         visibleProducts = visibleProducts.filter((product) => product.bestSeller === true);
     }
     if (typeof window !== "undefined" && window.bondokStoreFilter) visibleProducts = window.bondokStoreFilter(visibleProducts);
+    const hasMore = visibleProducts.length > 8;
     if (!showAllProducts) visibleProducts = visibleProducts.slice(0, 8);
     productGrid.innerHTML = visibleProducts.map(renderProductCard).join("");
     renderOtherProducts();
@@ -155,7 +156,7 @@ function renderProducts() {
         message.textContent = typeof salePage !== "undefined" && salePage ? "No matching sale items right now." : showBestSellers ? "No best sellers yet." : activeBrand ? `No products available for ${activeBrand} yet.` : "No products available in this category yet.";
         productGrid.append(message);
     }
-    document.querySelector("[data-clear-category]").hidden = showAllProducts || !visibleProducts.length;
+    document.querySelector("[data-clear-category]").hidden = showAllProducts || !hasMore;
 }
 
 function renderOtherProducts() {

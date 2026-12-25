@@ -32,7 +32,7 @@ const render = () => vm.runInContext('renderProducts()', context);
 render();
 assert.equal((grid.innerHTML.match(/class="product-card"/g) || []).length, 2);
 assert.ok(grid.innerHTML.indexOf('Product 1') < grid.innerHTML.indexOf('Product 3'));
-assert.equal(clear.hidden, false);
+assert.equal(clear.hidden, true);
 context.showBestSellers = false;
 context.showAllProducts = true;
 render();
@@ -55,6 +55,7 @@ context.products = getProductsWithSales(db).map(p => ({ ...p, bestSeller: p.best
 render();
 assert.equal((grid.innerHTML.match(/class="product-card"/g) || []).length, 8);
 assert.ok(!grid.innerHTML.includes('Product 12'));
+assert.equal(clear.hidden, false);
 context.showAllProducts = true;
 render();
 assert.equal((grid.innerHTML.match(/class="product-card"/g) || []).length, 12);
