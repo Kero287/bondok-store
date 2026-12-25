@@ -25,7 +25,7 @@
         const sizeTotal = items.filter(item => item.id === product.id && item.size === size).reduce((sum, item) => sum + item.quantity, 0);
         if (product.sizeStock && sizeTotal + quantity > (product.sizeStock[size] || 0)) throw new Error("Not enough stock for this size.");
         const existing = items.find(item => item.id === product.id && item.size === size && (item.color || "") === color);
-        if (existing) existing.quantity += quantity;
+        if (existing) { existing.quantity += quantity; existing.price = product.price; }
         else items.push({ id: product.id, name: product.name, image: product.image, price: product.price, stock: product.stock, sizeStock: product.sizeStock, size, color, quantity });
         save();
     }
@@ -41,8 +41,38 @@
         document.querySelectorAll(".cart-count").forEach(el => el.textContent = items.reduce((sum, item) => sum + item.quantity, 0));
     }
     let previousFocus;
-    function open() {
-        ensureDrawer(); render(); previousFocus = document.activeElement;
+    function updateCartActions(added) {
+        const panel = document.querySelector('#cart-panel');
+        const footer = panel.querySelector('.cart-footer');
+        const arabic = document.documentElement.lang === 'ar';
+        const checkout = footer.querySelector('.primary-button');
+        let more = footer.querySelector('.continue-shopping');
+        if (!more) {
+            more = document.createElement('button');
+            more.type = 'button';
+            more.className = 'continue-shopping';
+            more.dataset.closeCart = '';
+            footer.append(more);
+        }
+        const heading = panel.querySelector('h2');
+        heading.setAttribute('role','status');
+        heading.textContent = added ? (arabic ? '??? ??????? ?????' : 'Added to your cart') : (arabic ? '??? ??????' : 'Your cart');
+        more.textContent = arabic ? '???? ??????' : 'Continue shopping';
+        checkout.textContent = added ? (arabic ? '????? ??????' : 'Buy now') : (arabic ? '????? ??????' : 'Checkout');
+        checkout.hidden = !items.length;
+    }
+    function open(added = false) {
+        ensureDrawer(); render();
+        updateCartActions(added);
+        if (items.length) api('/api/products').then(products => {
+            let changed = false;
+            for (const line of items) {
+                const p = products.find(product => product.id === line.id);
+                if (p && line.price !== p.price) { line.price = p.price; changed = true; }
+            }
+            if (changed) save();
+        }).catch(() => {}); // Checkout also verifies current prices.
+        previousFocus = document.activeElement;
         document.querySelector("#cart-panel").classList.add("is-open");
         document.querySelector("#cart-panel").setAttribute("aria-hidden", "false");
         document.querySelector(".overlay").classList.add("is-visible");
@@ -55,6 +85,10 @@
         previousFocus?.focus();
     }
     document.addEventListener("click", event => {
+        if (event.target.closest('[data-open-checkout]') && items.length) {
+            location.href = 'checkout.html';
+            return;
+        }
         if (event.target.closest('[data-open-cart], a[href="shop.html?panel=cart"]')) { event.preventDefault(); open(); }
         if (event.target.closest("[data-close-cart]")) close();
         const change = event.target.closest("[data-cart-change]");
@@ -73,6 +107,7 @@
             if (item.quantity < 1) items.splice(index, 1);
         }
         save();
+        if (!items.length) updateCartActions(false);
     });
     document.addEventListener("keydown", event => {
         const drawer = document.querySelector("#cart-panel.is-open");

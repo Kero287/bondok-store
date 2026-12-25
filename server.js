@@ -118,10 +118,8 @@ async function ensureColumn(table, column, definition) {
 }
 
 async function ensureCommerceSchema() {
+    await ensureColumn("products", "sale_price", "INTEGER DEFAULT NULL");
     await ensureColumn("products", "best_seller", "INTEGER NOT NULL DEFAULT 0");
-    await ensureColumn("orders", "paymob_checkout_url", "TEXT NOT NULL DEFAULT ''");
-    await ensureColumn("orders", "paymob_order_id", "TEXT DEFAULT NULL");
-    await database.exec("CREATE UNIQUE INDEX IF NOT EXISTS orders_paymob_order ON orders(paymob_order_id)");
     await ensureColumn("products", "colors_json", "TEXT NOT NULL DEFAULT '[]'");
     await ensureColumn("products", "size_stock_json", "TEXT DEFAULT NULL");
     await ensureColumn("products", "sizes_json", "TEXT NOT NULL DEFAULT '[]'");
@@ -145,6 +143,11 @@ function publicProduct(product) {
     let images;
     try { images = JSON.parse(product.image); } catch { images = [product.image]; }
     if (!Array.isArray(images)) images = [product.image];
+    images = images.map(url => {
+        if (typeof url !== "string" || /^https?:\/\/mail\.google\.com\//i.test(url)) return "images/product-placeholder.svg";
+        const half = url.slice(0, url.length / 2);
+        return half && half + half === url ? half : url;
+    });
     let sizes;
     try { sizes = JSON.parse(product.sizes_json || "[]"); } catch { sizes = []; }
     if (!Array.isArray(sizes) || !sizes.length) sizes = product.category === "Accessories" ? ["One size"] : ["S", "M", "L", "XL"];
@@ -156,8 +159,8 @@ function publicProduct(product) {
     if (!Array.isArray(videos)) videos = [];
     let sizeStock = null;
     try { sizeStock = JSON.parse(product.size_stock_json || "null"); } catch {}
-    const { sizes_json, colors_json, videos_json, size_stock_json, ...rest } = product;
-    return { ...rest, image: images[0] || "", images, videos, sizes, colors, sizeStock, bestSeller: product.best_seller === 1 };
+    const { sale_price, sizes_json, colors_json, videos_json, size_stock_json, ...rest } = product;
+    return { ...rest, regularPrice: product.price, price: sale_price ?? product.price, salePrice: sale_price ?? null, image: images[0] || "", images, videos, sizes, colors, sizeStock, bestSeller: product.best_seller === 1 };
 }
 
 function sizeInventory(body, sizes, existing) {
@@ -244,7 +247,7 @@ async function requireUser(request, response, role) {
 
 async function handleApi(request, response, pathname) {
     if (request.method === "GET" && pathname === "/api/payment-options") {
-        return sendJson(response, 200, { card: false, transfer: ["instapay", "vodafone_cash"] });
+        return sendJson(response, 200, { transfer: ["instapay", "vodafone_cash"] });
     }
     if (request.method === "GET" && pathname === "/api/shipping-rates") {
         return sendJson(response, 200, { currency: "EGP", rates: shippingRates.rates.map(({ id, name, price }) => ({ id, name, price })) });
@@ -395,6 +398,20 @@ async function handleApi(request, response, pathname) {
     const admin = (adminRoute || ["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) ? await requireUser(request, response, "admin") : true;
     if (!admin) return;
 
+    const sale = pathname.match(/^\/api\/admin\/sales\/(\d+)$/);
+    if (sale && request.method === "PUT") {
+        const id = Number(sale[1]);
+        const { salePrice } = await parseBody(request);
+        if (salePrice !== null && (!Number.isSafeInteger(salePrice) || salePrice <= 0))
+            return sendJson(response, 400, { error: "Enter a positive whole price in EGP." });
+        const result = await database.prepare(
+            "UPDATE products SET sale_price = ? WHERE id = ? AND (? IS NULL OR price > ?)"
+        ).run(salePrice, id, salePrice, salePrice);
+        if (!(result.changes ?? result.rowsAffected))
+            return sendJson(response, 400, { error: "Select an existing product and a price lower than its regular price." });
+        return sendJson(response, 200, { ok: true });
+    }
+
     if (request.method === "POST" && pathname === "/api/admin/product-images") {
         const body = await parseBody(request);
         const uploadData = body.data ?? body.image;
@@ -439,7 +456,10 @@ async function handleApi(request, response, pathname) {
         const body = await parseBody(request);
         const existing = await database.prepare("SELECT * FROM products WHERE id = ?").get(id);
         if (!existing) return sendJson(response, 404, { error: "Product not found." });
-        const image = productImages(body, publicProduct(existing));
+        // Preserve an inaccessible legacy attachment until a replacement is uploaded.
+        if (existing.sale_price != null && Number(body.price) <= existing.sale_price) return sendJson(response, 400, { error: "End the sale before lowering the regular price to or below the sale price." });
+        const image = body.images?.[0] === "images/product-placeholder.svg" && /^https?:\/\/mail\.google\.com\//i.test(existing.image)
+            ? existing.image : productImages(body, publicProduct(existing));
         const videos = productVideos(body, publicProduct(existing));
         if (!image || !videos) return sendJson(response, 400, { error: "Add valid product photos and videos." });
         const colors = productColors(body, publicProduct(existing));
@@ -532,7 +552,7 @@ async function createSession(response, user) {
     return sendJson(response, 200, { token, user: publicUser(user) });
 }
 
-const MIME_TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml" };
+const MIME_TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webp": "image/webp" };
 
 async function serveStatic(response, pathname) {
     const requested = pathname === "/" ? "/index.html" : pathname;

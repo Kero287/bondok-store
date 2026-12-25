@@ -1,6 +1,6 @@
 function getProductsWithSales(database) {
     return database.prepare(`
-        SELECT p.id, p.name, p.price, p.stock, p.category, p.brand, p.image, p.sizes_json, p.colors_json, p.description, p.best_seller,
+        SELECT p.id, p.name, p.price, p.sale_price, p.stock, p.category, p.brand, p.image, p.sizes_json, p.colors_json, p.description, p.best_seller,
                COALESCE(s.unitsSold, 0) AS unitsSold
         FROM products p
         LEFT JOIN (

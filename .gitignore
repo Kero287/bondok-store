@@ -10,3 +10,9 @@ node_modules/
 *.db
 *.db-*
 *.log
+# Local reference material and design review captures
+/design-reference/
+/reference.html
+/reference-details.json
+/reference-*.png
+/updated-mobile.png

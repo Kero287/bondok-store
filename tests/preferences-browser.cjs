@@ -7,7 +7,7 @@ const fs = require('node:fs');
     await page.route('**/*', route => route.request().url().startsWith('http://localhost:3101/') ? route.continue() : route.abort());
     const errors=[]; page.on('pageerror', error => errors.push(error.message));
     try {
-        const files = fs.readdirSync('.').filter(f => f.endsWith('.html') && !f.startsWith('admin') && !['verify-otp.html', 'card-payment.html'].includes(f));
+        const files = fs.readdirSync('.').filter(f => f.endsWith('.html') && !f.startsWith('admin') && !['verify-otp.html'].includes(f));
         await page.addInitScript(() => { if (location.origin !== 'http://localhost:3101') return; if (!localStorage.getItem('bondok-language')) { localStorage.setItem('bondok-language', 'ar'); localStorage.setItem('bondok-theme', 'dark'); } });
         for (const width of [320, 390, 768, 1440]) {
             await page.setViewportSize({ width, height:900 });

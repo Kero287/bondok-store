@@ -24,6 +24,7 @@ let saved;
 const cart = [];
 const context = {
     products: [{ id: 1, name: 'Test hoodie', stock: 5 }], cart,
+    wishlistDialog: null, BondokCommerce: { open(added) { assert.equal(added, true); } },
     currentUser: null, cartCount: count,
     window: { matchMedia: () => ({ matches: false }) },
     document: { body, createElement: () => toast, addEventListener: (name, handler) => { click = handler; } },

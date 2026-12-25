@@ -8,3 +8,15 @@ node_modules
 *.db-*
 tests
 *.log
+
+# Local reference material and design review captures
+/design-reference/
+/reference.html
+/reference-details.json
+/reference-*.png
+/updated-mobile.png
+
+/inspect-reference.cjs
+/scripts/inspect-saved-reference.cjs
+/scripts/review-reference-design.cjs
+/scripts/cache-reference-fonts.cjs

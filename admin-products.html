@@ -1,18 +1,30 @@
 ﻿<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Products | Bondok Admin</title><link rel="stylesheet" href="style.css"><script src="preferences.js"></script><script src="translations.js" defer></script><script src="enhancements.js" defer></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Products | Bondok Admin</title><link rel="stylesheet" href="style.css?v=panel5"><script src="preferences.js"></script><script src="translations.js" defer></script><script src="enhancements.js" defer></script></head>
 <body class="admin-page">
-    <aside class="admin-sidebar"><a class="auth-brand" href="index.html"><img src="images/logo.png" alt="Bondok Store"></a><p class="section-kicker">Store management</p><h1>Admin Panel</h1><nav><a href="admin.html">Orders & payments</a><a href="#products">Products</a><a href="index.html">View storefront</a></nav><button class="logout-button admin-logout" type="button" data-logout>Logout</button></aside>
+    <aside class="admin-sidebar"><a class="auth-brand" href="index.html"><img src="images/logo.png" alt="Bondok Store"></a><p class="section-kicker">Store management</p><h1>Admin Panel</h1><nav><a href="admin.html">Orders & payments</a><a href="#products">Products</a><a href="admin-products.html#sales">Sales</a><a href="index.html">View storefront</a></nav><button class="logout-button admin-logout" type="button" data-logout>Logout</button></aside>
     <main class="admin-main">
         <header class="admin-page-header"><div><p class="section-kicker">Catalog management</p><h2 id="admin-name">Loading products…</h2></div></header>
-        <section id="products" class="admin-page-section">
+        <details id="sales" class="admin-page-section">
+  <summary>Sales <span id="sale-count"></span></summary>
+  <form id="sale-form">
+    <label>Product<select id="sale-product" required></select></label>
+    <label>Regular price<output id="regular-price"></output></label>
+    <label>Sale price (EGP)<input id="sale-price" type="number" min="1" step="1" required></label>
+    <button class="admin-refresh">Save sale</button>
+  </form>
+  <p id="sale-status" role="status"></p>
+  <div id="sale-list"></div>
+</details>
+<section id="products" class="admin-page-section">
             <p class="section-kicker">Catalog</p><h3>Products</h3>
-            <form id="product-form" class="admin-product-form">
+            <div class="catalog-tools"><input type="search" id="catalog-search" placeholder="Search by name, brand or category" aria-label="Search catalog"><select id="catalog-brand" aria-label="Filter brand"><option value="">All brands</option></select><select id="catalog-stock" aria-label="Stock"><option value="">All stock</option><option value="low">Low stock (1-3)</option><option value="out">Out of stock</option></select><button type="button" class="admin-refresh" id="new-product">+ Add product</button></div>
+<details id="editor"><summary>Product editor</summary><form id="product-form" class="admin-product-form">
                 <label class="admin-brand-choice">Brand
                     <select name="brand" required aria-describedby="brand-help">
-                        <option value="" selected disabled>Select a brand</option><option value="Other">Other</option><option>LACOSTE</option><option>ZARA</option><option>Bershka</option><option>adidas</option><option>PULL&amp;BEAR</option><option>AMERICAN EAGLE</option><option>TOMMY HILFIGER</option><option>Calvin Klein</option><option>LOUIS VUITTON</option><option>BALENCIAGA</option>
+                        <option value="" selected disabled>Select a brand</option><option>BOSS</option><option>EMPORIO ARMANI</option><option>Nike</option><option>Ralph Lauren</option><option value="Other">Other</option><option>LACOSTE</option><option>ZARA</option><option>Bershka</option><option>Local</option><option>adidas</option><option value="PULL&amp;BEAR">Pull&amp;Bear</option><option value="AMERICAN EAGLE">American Eagle</option><option>TOMMY HILFIGER</option><option>Calvin Klein</option><option>LOUIS VUITTON</option><option>BALENCIAGA</option>
                     </select>
-                    <small id="brand-help">Choose a brand to add products and manage its products and Best Sellers below.</small>
+                    <small id="brand-help">Select the product brand to start.</small>
                 </label>
                 <p id="product-form-status" class="admin-brand-choice" role="status" aria-live="polite" hidden></p>
                 <fieldset id="product-details" class="admin-product-details" hidden disabled>
@@ -21,17 +33,17 @@
                     <label>Product name<input name="name" required></label>
                     <label>Price (EGP)<input name="price" type="number" min="0" required></label>
                     <label>Stock<input name="stock" type="number" min="0" required></label>
-                    <label>Category<select name="category" required><option>T-Shirts</option><option>Hoodie</option><option>Jackets</option><option>Knitwear</option><option>Swetpants</option><option>Accessories</option></select></label>
+                    <label>Category<select name="category" required><option>T-Shirts</option><option>Hoodie</option><option>Jackets</option><option>Knitwear</option><option>Shirts</option><option value="Swetpants">Pants</option><option>Accessories</option></select></label>
                     <label class="admin-feature-choice"><input type="checkbox" name="bestSeller"> Show on homepage (Best Sellers)<small>Select this to display the product on the homepage.</small></label>
                     <label>Available colors<input name="colors" placeholder="Black, White, Navy"><small>Separate available colors with commas. Leave empty for products without color options.</small></label>
                     <label>Available sizes<input name="sizes" value="S, M, L, XL" placeholder="S, M, L, XL or One size" required><small>Separate sizes with commas. Enable quantities per size below to calculate total stock automatically.</small></label>
                     <label class="admin-feature-choice"><input type="checkbox" name="trackSizeStock"> Set quantity for each size<small>Existing products keep their total stock until you enable this option.</small></label><div id="size-stock-fields" class="admin-size-stock" hidden></div><label>Product description<textarea name="description" rows="3" maxlength="5000" placeholder="Fit, fabric, and product details"></textarea></label>
-                    <fieldset class="product-upload-field"><legend>Product media</legend><p>Upload 1 is the main photo shown in the shop. Add more photos or videos for customers to browse.</p><div id="product-uploads" class="product-uploads"></div><button type="button" class="upload-add" data-add-photo>Add another photo</button><button type="button" class="upload-add" data-add-video>Add a video</button><p id="upload-status" role="status" aria-live="polite"></p></fieldset>
+                    <fieldset class="product-upload-field"><legend>Product media</legend><p>Upload 1 is the main photo. Drop an image on a slot, paste it with Ctrl+V, or import a direct link. For Gmail, copy the image itself. Save the product after uploading.</p><div id="product-uploads" class="product-uploads"></div><button type="button" class="upload-add" data-add-photo>Add another photo</button><button type="button" class="upload-add" data-add-video>Add a video</button><p id="upload-status" role="status" aria-live="polite"></p></fieldset>
                     <div class="admin-product-actions"><button class="primary-button" id="product-submit" type="submit">Add product</button><button class="admin-refresh" type="button" data-cancel-product hidden>Cancel edit</button></div>
                 </fieldset>
-            </form>
+            </form></details>
             <section class="admin-catalog-list" aria-labelledby="admin-products-title">
-                <h3 id="admin-products-title">Brand products</h3>
+                <h3 id="admin-products-title">Products</h3>
                 <div class="admin-products" id="admin-products" aria-live="polite"><p>Select a brand to view its products.</p></div>
             </section>
             <section class="admin-featured" aria-labelledby="admin-best-sellers-title">
@@ -45,5 +57,5 @@
             </section>
         </section>
     </main>
-    <script src="admin.js"></script>
+    <script src="admin.js?v=photos6"></script>
 </body></html>

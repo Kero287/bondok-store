@@ -143,9 +143,16 @@ async function checkApi(asynchronous) {
     assert.equal((await request("POST", "/api/orders", { ...body, items: [{ id: product.data.id, quantity: 1 }] })).status, 400);
     assert.equal((await request("POST", "/api/orders", { ...body, items: [{ id: product.data.id, size: "M", quantity: 3 }, { id: product.data.id, size: "L", quantity: 3 }] })).status, 400);
     const guestBody = { ...body, checkoutKey: "12345678-1234-1234-1234-123456789012", shipping: 0, total: 1, governorate: "cairo", items: [{ id: product.data.id, size: "S", quantity: 1 }, { id: product.data.id, size: "L", quantity: 1 }] };
+    const salePath = '/api/admin/sales/' + product.data.id;
+    assert.equal((await request("PUT", salePath, {salePrice:80}, token)).status,403);
+    for (const salePrice of [0,100,110,-1]) assert.equal((await request("PUT",salePath,{salePrice},admin)).status,400);
+    assert.equal((await request("PUT",salePath,{salePrice:80},admin)).status,200);
+    assert.equal((await request("GET","/api/products")).data.find(p=>p.id===product.data.id).price,80);
     const guestOrder = await request("POST", "/api/orders", guestBody);
     assert.equal(guestOrder.status, 201);
-    assert.equal(guestOrder.data.total, 270);
+    assert.equal(guestOrder.data.total, 230);
+    assert.equal((await request("PUT",salePath,{salePrice:null},admin)).status,200);
+    assert.equal((await request("GET","/api/products/"+product.data.id)).data.price,100);
     assert.equal(guestOrder.data.shipping, 70);
     const retry = await request("POST", "/api/orders", guestBody);
     assert.equal(retry.status, 200);

@@ -4,7 +4,7 @@ const { getProductsWithSales } = require('../catalog');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const db = new DatabaseSync(':memory:');
-db.exec(`CREATE TABLE products(id INTEGER, name TEXT, price INTEGER, stock INTEGER, category TEXT, brand TEXT, image TEXT, sizes_json TEXT DEFAULT '[]', colors_json TEXT DEFAULT '[]', description TEXT DEFAULT '', best_seller INTEGER DEFAULT 0);
+db.exec(`CREATE TABLE products(id INTEGER, name TEXT, price INTEGER, sale_price INTEGER, stock INTEGER, category TEXT, brand TEXT, image TEXT, sizes_json TEXT DEFAULT '[]', colors_json TEXT DEFAULT '[]', description TEXT DEFAULT '', best_seller INTEGER DEFAULT 0);
 CREATE TABLE orders(status TEXT, items_json TEXT);`);
 const product = db.prepare("INSERT INTO products(id, name, price, stock, category, brand, image) VALUES (?, ?, 100, 5, 'Hoodie', 'ZARA', '')");
 for (let id = 1; id <= 12; id++) product.run(id, `Product ${id}`);

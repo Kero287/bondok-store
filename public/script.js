@@ -22,8 +22,9 @@ const catalogParams = new URLSearchParams(window.location.search);
 let activeCategory = catalogParams.get("category") || "all";
 let activeBrand = new URLSearchParams(window.location.search).get("brand") || "";
 let searchQuery = catalogParams.get("q") || "";
-let showBestSellers = catalogParams.get("collection") === "best-sellers" || (!window.location.pathname.endsWith("shop.html") && activeCategory === "all" && !activeBrand && !searchQuery);
-let showAllProducts = !!activeBrand;
+const salePage = document.body.hasAttribute("data-sale-page");
+let showBestSellers = !salePage && ( catalogParams.get("collection") === "best-sellers" || (!window.location.pathname.endsWith("shop.html") && activeCategory === "all" && !activeBrand && !searchQuery));
+let showAllProducts = salePage || !!activeBrand || window.location.pathname.endsWith("shop.html");
 if (activeCategory !== "all" || activeBrand || searchQuery || catalogParams.get("collection")) {
     const categories = document.querySelector(".category-section");
     if (categories) categories.hidden = true;
@@ -63,6 +64,7 @@ async function api(path, options = {}) {
 
 async function loadProducts() {
     products = await api("/api/products");
+    if (salePage) products = products.filter(p => p.salePrice != null);
     renderProducts();
 }
 
@@ -137,6 +139,7 @@ function renderProducts() {
     if (showBestSellers) {
         visibleProducts = visibleProducts.filter((product) => product.bestSeller === true);
     }
+    if (typeof window !== "undefined" && window.bondokStoreFilter) visibleProducts = window.bondokStoreFilter(visibleProducts);
     if (!showAllProducts) visibleProducts = visibleProducts.slice(0, 8);
     productGrid.innerHTML = visibleProducts.map(renderProductCard).join("");
     renderOtherProducts();
@@ -149,7 +152,7 @@ function renderProducts() {
         const message = document.createElement("p");
         message.className = "products-empty";
         message.setAttribute("role", "status");
-        message.textContent = showBestSellers ? "No best sellers yet." : activeBrand ? `No products available for ${activeBrand} yet.` : "No products available in this category yet.";
+        message.textContent = typeof salePage !== "undefined" && salePage ? "No matching sale items right now." : showBestSellers ? "No best sellers yet." : activeBrand ? `No products available for ${activeBrand} yet.` : "No products available in this category yet.";
         productGrid.append(message);
     }
     document.querySelector("[data-clear-category]").hidden = showAllProducts || !visibleProducts.length;
@@ -170,7 +173,7 @@ function renderProductCard(product) {
             <div class="product-info">
                 <p class="product-brand">${product.brand || "Other"}</p><div class="product-title"><h3><a href="product.html?id=${product.id}">${product.name}</a></h3><button class="wish-button ${wishlist.includes(product.id) ? "is-saved" : ""}" type="button" data-wishlist-product="${product.id}" aria-label="Save ${product.name}" aria-pressed="${wishlist.includes(product.id)}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.2 8.8c0 5-8.2 10-8.2 10s-8.2-5-8.2-10A4.2 4.2 0 0 1 12 6a4.2 4.2 0 0 1 8.2 2.8Z"/></svg></button></div>
                 <div class="product-meta">
-                    <span class="product-price">${formatPrice(product.price)}</span>
+                    ${product.salePrice ? '<s class="was-price">'+formatPrice(product.regularPrice)+'</s>' : ""}<span class="product-price">${formatPrice(product.price)}</span>
                     ${product.stock < 1 ? '<span class="stock-label">Out of stock</span>' : ""}
                 </div>
             </div>
@@ -182,6 +185,7 @@ function renderProductGallery(product) {
     const images = product.images?.length ? product.images : [product.image];
     const safe = value => String(value || "").replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     return `<div class="product-gallery" data-gallery-product="${product.id}" data-photo="0" role="group" aria-label="${safe(product.name)} photos">
+        ${product.salePrice ? '<span class="sale-tag">Sale</span>' : ""}
         <a class="gallery-open" href="product.html?id=${product.id}" aria-label="View ${safe(product.name)}"><img class="product-image" src="${safe(images[0])}" alt="${safe(product.name)} - photo 1" loading="lazy"></a>
         ${images.length > 1 ? `<button type="button" class="gallery-arrow gallery-prev" data-gallery-step="-1" aria-label="Previous photo">&#8249;</button><button type="button" class="gallery-arrow gallery-next" data-gallery-step="1" aria-label="Next photo">&#8250;</button><span class="gallery-count" aria-live="polite">1 / ${images.length}</span>` : ""}
     </div>`;
@@ -300,11 +304,7 @@ document.addEventListener("click", (event) => {
 
     if (event.target.closest("[data-open-cart]")) openCart();
     if (event.target.closest("[data-close-cart]")) closeCart();
-    if (event.target.closest("[data-open-checkout]")) {
-        if (!cart.length) return;
-        closeCart();
-        openCheckout();
-    }
+
     if (event.target.closest("[data-close-checkout]")) checkoutDialog.close();
     if (event.target.closest("[data-open-admin]")) {
         if (currentUser?.role === "admin") {
@@ -388,6 +388,8 @@ document.addEventListener("click", (event) => {
         saveCart();
         renderCart();
         showCartFeedback(product, addButton);
+        wishlistDialog?.close();
+        BondokCommerce.open(true);
     }
 
     if (removeButton) {
